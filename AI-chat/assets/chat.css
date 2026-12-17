@@ -1,0 +1,162 @@
+.kirjandus-ai,
+.kirjandus-ai * {
+	box-sizing: border-box;
+}
+
+.kirjandus-ai {
+	max-width: 42rem;
+	margin: 1.5rem 0 2rem;
+	padding: 1.25rem 1.25rem 1rem;
+	color: #1d1a16;
+	background: #f4f0e8;
+	border: 1px solid #d8d0c3;
+	border-left: 4px solid #234e52;
+	font: 16px/1.5 Georgia, "Iowan Old Style", Palatino, "Palatino Linotype", serif;
+}
+
+.kirjandus-ai__kicker {
+	margin: 0 0 0.2rem;
+	color: #234e52;
+	font-family: "Segoe UI", sans-serif;
+	font-size: 0.75rem;
+	font-weight: 650;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+}
+
+.kirjandus-ai h2 {
+	margin: 0 0 0.35rem;
+	font-size: 1.7rem;
+	font-weight: 600;
+	line-height: 1.2;
+}
+
+.kirjandus-ai__header p:last-child,
+.kirjandus-ai__note {
+	margin: 0;
+	color: #5c564c;
+	font-family: "Segoe UI", sans-serif;
+	font-size: 0.92rem;
+}
+
+.kirjandus-ai__log {
+	min-height: 12rem;
+	max-height: 28rem;
+	margin: 1rem 0;
+	padding: 0.75rem;
+	overflow-y: auto;
+	background: #fbf9f4;
+	border: 1px solid #e4dccf;
+}
+
+.kirjandus-ai__examples {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.kirjandus-ai__examples li + li {
+	margin-top: 0.4rem;
+}
+
+.kirjandus-ai__examples button {
+	padding: 0;
+	color: #234e52;
+	background: none;
+	border: 0;
+	font: inherit;
+	text-align: left;
+	text-decoration: underline;
+	text-underline-offset: 0.15em;
+	cursor: pointer;
+}
+
+.kirjandus-ai__msg {
+	margin: 0 0 0.7rem;
+	padding: 0.65rem 0.75rem;
+	white-space: pre-wrap;
+}
+
+.kirjandus-ai__msg p {
+	margin: 0;
+}
+
+.kirjandus-ai__msg--user {
+	margin-left: 2rem;
+	color: #f7f4ef;
+	background: #234e52;
+}
+
+.kirjandus-ai__msg--assistant {
+	margin-right: 2rem;
+	background: #fff;
+	border: 1px solid #e4dccf;
+}
+
+.kirjandus-ai__msg--pending {
+	color: #5c564c;
+	font-style: italic;
+}
+
+.kirjandus-ai__form textarea {
+	display: block;
+	width: 100%;
+	margin: 0 0 0.6rem;
+	padding: 0.6rem 0.7rem;
+	color: inherit;
+	font: inherit;
+	background: #fff;
+	border: 1px solid #c9c0b2;
+	resize: vertical;
+}
+
+.kirjandus-ai__form textarea:focus {
+	border-color: #234e52;
+	outline: 2px solid transparent;
+	box-shadow: 0 0 0 2px #234e52;
+}
+
+.kirjandus-ai__actions {
+	display: flex;
+	justify-content: flex-end;
+	gap: 0.5rem;
+}
+
+.kirjandus-ai__actions button {
+	padding: 0.4rem 0.9rem;
+	font-family: "Segoe UI", sans-serif;
+	font-size: 0.95rem;
+	cursor: pointer;
+}
+
+.kirjandus-ai__actions button[type="submit"] {
+	color: #f7f4ef;
+	background: #234e52;
+	border: 1px solid #234e52;
+}
+
+.kirjandus-ai__actions button[type="button"] {
+	color: #1d1a16;
+	background: transparent;
+	border: 1px solid #c9c0b2;
+}
+
+.kirjandus-ai__actions button:disabled {
+	cursor: wait;
+	opacity: 0.6;
+}
+
+.kirjandus-ai__note {
+	margin-top: 0.75rem;
+}
+
+.kirjandus-ai__sr {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	padding: 0;
+	overflow: hidden;
+	clip: rect(0, 0, 0, 0);
+	white-space: nowrap;
+	border: 0;
+}

@@ -1,17 +1,16 @@
 <?php
 /**
  * Plugin Name:       Kirjandus API
- * Description:       Public JSON endpoint at /kirjandus/all. Returns every row from the Participants Database table, including its ID and the bibliographic fields.
+ * Description:       Public JSON endpoint at /api/v1/kirjandus/all. Returns every row from the Participants Database table, including its ID and the bibliographic fields.
  * Version:           1.0.0
  * Requires at least: 5.8
  * Requires PHP:      7.4
  *
  * Install: copy the kirjandus-api folder to wp-content/plugins and activate
- * "Kirjandus API". Then open https://example.com/kirjandus/all
+ * "Kirjandus API". Then open https://example.com/api/v1/kirjandus/all
  *
- * Field titles in Participants Database must match the labels below. The plugin
- * reads wp_participants_database (using the site's real table prefix) and maps
- * those titles to the internal column names.
+ * The plugin reads wp_participants_database (using the site's real table prefix)
+ * and returns the columns listed in kirjandus_api_columns().
  */
 
 defined( 'ABSPATH' ) || exit;
@@ -23,35 +22,35 @@ register_activation_hook( __FILE__, 'kirjandus_api_activate' );
 register_deactivation_hook( __FILE__, 'kirjandus_api_deactivate' );
 
 /**
- * Titles to expose, in response order. These are Participants Database field
- * titles, matched to columns through wp_participants_database_fields.
+ * Columns to expose, in response order.
  *
  * @return string[]
  */
-function kirjandus_api_fields() {
+function kirjandus_api_columns() {
 	return array(
-		'Teaviku laad',
-		'Sihtrühm',
-		'Pealkiri',
-		'Autor',
-		'Originaalpealkiri',
+		'teaviku_laad',
+		'sihtrühm',
+		'pealkiri',
+		'autor',
+		'originaal_pealkiri',
 		'Žanr',
-		'Tõlkija',
-		'Lähtekeel',
-		'Lähtekirjandus',
-		'Toimetaja',
-		'Ees- või järelsõna autor',
-		'Ilmumiskoht',
-		'Kirjastaja',
-		'Ilmumisaasta',
-		'Füüsiline kirjeldus',
-		'Trükikordus',
-		'Sarjaandmed',
-		'Arvustatava tõlkeraamatu autor',
-		'Väljaanne',
-		'Number / leheküljed',
-		'Sisu',
-		'Märkused',
+		'tõlkija',
+		'lähtekeel',
+		'lähtekirjandus',
+		'toimetaja',
+		'ees__järelsõna_autor',
+		'ilmumiskoht',
+		'kirjastaja',
+		'ilmumisaasta',
+		'füüsiline_kirjeldus',
+		'trükikordus',
+		'sarjaandmed',
+		'arvustatava_tõlkeraamatu_autor',
+		'väljaanne',
+		'number_leheküljed',
+		'sisu',
+		'märkused',
+		'id',
 	);
 }
 
@@ -59,6 +58,7 @@ function kirjandus_api_fields() {
  * @return void
  */
 function kirjandus_api_register_rewrite() {
+	add_rewrite_rule( '^api/v1/kirjandus/all/?$', 'index.php?kirjandus_api=1', 'top' );
 	add_rewrite_rule( '^kirjandus/all/?$', 'index.php?kirjandus_api=1', 'top' );
 }
 
@@ -121,15 +121,21 @@ function kirjandus_api_is_request() {
 		return true;
 	}
 
-	$path = kirjandus_api_request_path();
-	if ( 'kirjandus/all' === $path ) {
+	$path   = kirjandus_api_request_path();
+	$routes = array( 'api/v1/kirjandus/all', 'kirjandus/all' );
+	if ( in_array( $path, $routes, true ) ) {
 		return true;
 	}
 
 	foreach ( array( home_url( '/' ), site_url( '/' ) ) as $url ) {
 		$base = trim( (string) wp_parse_url( $url, PHP_URL_PATH ), '/' );
-		if ( '' !== $base && $path === $base . '/kirjandus/all' ) {
-			return true;
+		if ( '' === $base ) {
+			continue;
+		}
+		foreach ( $routes as $route ) {
+			if ( $path === $base . '/' . $route ) {
+				return true;
+			}
 		}
 	}
 
@@ -162,7 +168,10 @@ function kirjandus_api_send_cors_headers() {
 }
 
 /**
- * Load every record and print the JSON object.
+ * Stream every record as one JSON object.
+ *
+ * Rows are read in small batches so the full table is not held in memory twice.
+ * PHP on the site is limited to 128MB, which the single-query export exhausted.
  *
  * @return void
  */
@@ -170,44 +179,53 @@ function kirjandus_api_serve() {
 	global $wpdb;
 
 	$records_table = $wpdb->prefix . 'participants_database';
-	$fields_table  = $wpdb->prefix . 'participants_database_fields';
 
-	if ( ! kirjandus_api_table_exists( $records_table ) || ! kirjandus_api_table_exists( $fields_table ) ) {
+	if ( ! kirjandus_api_table_exists( $records_table ) ) {
 		kirjandus_api_send(
 			array(
-				'error' => 'Participants Database tables were not found. Expected ' . $records_table . ' and ' . $fields_table . '.',
+				'error' => 'Participants Database table was not found. Expected ' . $records_table . '.',
 			),
 			500
 		);
 	}
 
-	$columns = kirjandus_api_resolve_columns( $fields_table );
-	$missing = array();
-	$select  = array( 'id' => true );
+	$existing = kirjandus_api_table_columns( $records_table );
+	if ( array() === $existing ) {
+		kirjandus_api_send(
+			array(
+				'error' => 'Could not read columns from ' . $records_table . '.',
+			),
+			500
+		);
+	}
 
-	foreach ( kirjandus_api_fields() as $title ) {
-		if ( empty( $columns[ $title ] ) ) {
-			$missing[] = $title;
+	$columns = array();
+	$missing = array();
+	foreach ( kirjandus_api_columns() as $column ) {
+		if ( isset( $existing[ $column ] ) ) {
+			$columns[] = $column;
 			continue;
 		}
-		$select[ $columns[ $title ] ] = true;
+		$missing[] = $column;
+	}
+
+	if ( ! in_array( 'id', $columns, true ) ) {
+		kirjandus_api_send(
+			array(
+				'error' => 'The id column was not found on ' . $records_table . '.',
+			),
+			500
+		);
 	}
 
 	$column_sql = implode(
 		', ',
-		array_map(
-			static function ( $column ) {
-				return '`' . $column . '`';
-			},
-			array_keys( $select )
-		)
+		array_map( 'kirjandus_api_quote_column', $columns )
 	);
 
-	// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- identifiers are whitelisted above.
-	$sql  = "SELECT {$column_sql} FROM `{$records_table}` ORDER BY `id` ASC";
-	$rows = $wpdb->get_results( $sql, ARRAY_A );
-
-	if ( ! is_array( $rows ) ) {
+	// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name is prefix plus a fixed suffix.
+	$count = $wpdb->get_var( "SELECT COUNT(*) FROM `{$records_table}`" );
+	if ( null === $count ) {
 		kirjandus_api_send(
 			array(
 				'error' => 'Could not read records from ' . $records_table . '.',
@@ -216,84 +234,149 @@ function kirjandus_api_serve() {
 		);
 	}
 
-	$records = array();
-	foreach ( $rows as $row ) {
-		$record = array(
-			'ID' => isset( $row['id'] ) && is_numeric( $row['id'] ) ? (int) $row['id'] : null,
+	$flags        = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES;
+	$missing_json = wp_json_encode( $missing, $flags );
+	if ( ! is_string( $missing_json ) ) {
+		kirjandus_api_send(
+			array(
+				'error' => 'Could not encode the field list.',
+			),
+			500
 		);
-		foreach ( kirjandus_api_fields() as $title ) {
-			$column = isset( $columns[ $title ] ) ? $columns[ $title ] : '';
-			if ( '' === $column || ! array_key_exists( $column, $row ) ) {
-				$record[ $title ] = null;
-				continue;
-			}
-			$value = $row[ $column ];
-			$record[ $title ] = is_string( $value ) ? wp_check_invalid_utf8( $value ) : $value;
-		}
-		$records[] = $record;
 	}
 
-	kirjandus_api_send(
-		array(
-			'count'          => count( $records ),
-			'missing_fields' => $missing,
-			'records'        => $records,
-		)
-	);
+	$last_id   = 0;
+	$separator = '';
+	$batch     = 40;
+	$started   = false;
+
+	while ( true ) {
+		$last_id = (int) $last_id;
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- identifiers are whitelisted above; id and limit are integers.
+		$sql  = "SELECT {$column_sql} FROM `{$records_table}` WHERE `id` > {$last_id} ORDER BY `id` ASC LIMIT {$batch}";
+		$rows = $wpdb->get_results( $sql, ARRAY_A );
+
+		if ( ! is_array( $rows ) ) {
+			if ( ! $started ) {
+				kirjandus_api_send(
+					array(
+						'error' => 'Could not read records from ' . $records_table . '.',
+					),
+					500
+				);
+			}
+			echo ']}';
+			die;
+		}
+
+		if ( ! $started ) {
+			kirjandus_api_start_json();
+			echo '{"count":' . (int) $count . ',"missing_fields":' . $missing_json . ',"records":[';
+			$started = true;
+		}
+
+		if ( array() === $rows ) {
+			break;
+		}
+
+		$previous_id = $last_id;
+		foreach ( $rows as $row ) {
+			$json = wp_json_encode( kirjandus_api_format_record( $row, $columns ), $flags );
+			echo $separator;
+			echo is_string( $json ) ? $json : 'null';
+			$separator = ',';
+			if ( isset( $row['id'] ) && is_numeric( $row['id'] ) ) {
+				$last_id = (int) $row['id'];
+			}
+		}
+		if ( $last_id <= $previous_id ) {
+			break;
+		}
+
+		$wpdb->flush();
+		flush();
+	}
+
+	echo ']}';
+	die;
 }
 
 /**
- * Map each requested title to a safe Participants Database column name.
- *
- * @param string $fields_table Fields definition table.
- * @return array<string, string> Title => column name. Missing titles are omitted.
+ * @param array<string, mixed> $row     Database row.
+ * @param string[]             $columns Column names in response order.
+ * @return array<string, mixed>
  */
-function kirjandus_api_resolve_columns( $fields_table ) {
+function kirjandus_api_format_record( $row, $columns ) {
+	$record = array();
+
+	foreach ( $columns as $column ) {
+		if ( ! array_key_exists( $column, $row ) ) {
+			$record[ $column ] = null;
+			continue;
+		}
+		$value = $row[ $column ];
+		if ( 'id' === $column ) {
+			$record[ $column ] = is_numeric( $value ) ? (int) $value : null;
+			continue;
+		}
+		$record[ $column ] = is_string( $value ) ? wp_check_invalid_utf8( $value ) : $value;
+	}
+
+	return $record;
+}
+
+/**
+ * Drop output buffers and send the JSON headers.
+ *
+ * @return void
+ */
+function kirjandus_api_start_json() {
+	while ( ob_get_level() > 0 ) {
+		ob_end_clean();
+	}
+
+	kirjandus_api_send_cors_headers();
+	if ( ! headers_sent() ) {
+		header( 'Content-Type: application/json; charset=' . get_option( 'blog_charset' ) );
+		status_header( 200 );
+	}
+}
+
+/**
+ * @param string $table Table name.
+ * @return array<string, true> Column name => true. Empty when the table cannot be read.
+ */
+function kirjandus_api_table_columns( $table ) {
 	global $wpdb;
 
+	if ( ! preg_match( '/^[A-Za-z0-9_]+$/', $table ) ) {
+		return array();
+	}
+
 	// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name is prefix plus a fixed suffix.
-	$definitions = $wpdb->get_results( "SELECT `name`, `title` FROM `{$fields_table}`", ARRAY_A );
+	$definitions = $wpdb->get_results( "SHOW COLUMNS FROM `{$table}`", ARRAY_A );
 	if ( ! is_array( $definitions ) ) {
 		return array();
 	}
 
-	$by_title  = array();
-	$by_folded = array();
-
+	$columns = array();
 	foreach ( $definitions as $definition ) {
-		$name = isset( $definition['name'] ) ? (string) $definition['name'] : '';
-		if ( ! kirjandus_api_is_safe_column( $name ) ) {
+		$name = isset( $definition['Field'] ) ? (string) $definition['Field'] : '';
+		if ( '' === $name ) {
 			continue;
 		}
-
-		$title = kirjandus_api_normalize_title( isset( $definition['title'] ) ? $definition['title'] : '' );
-		if ( '' === $title || isset( $by_title[ $title ] ) ) {
-			continue;
-		}
-		$by_title[ $title ] = $name;
-
-		$folded = kirjandus_api_fold_title( $title );
-		if ( ! isset( $by_folded[ $folded ] ) ) {
-			$by_folded[ $folded ] = array();
-		}
-		$by_folded[ $folded ][] = $name;
+		$columns[ $name ] = true;
 	}
 
-	$resolved = array();
-	foreach ( kirjandus_api_fields() as $title ) {
-		$normalized = kirjandus_api_normalize_title( $title );
-		if ( isset( $by_title[ $normalized ] ) ) {
-			$resolved[ $title ] = $by_title[ $normalized ];
-			continue;
-		}
+	return $columns;
+}
 
-		$folded = kirjandus_api_fold_title( $normalized );
-		if ( isset( $by_folded[ $folded ] ) && 1 === count( $by_folded[ $folded ] ) ) {
-			$resolved[ $title ] = $by_folded[ $folded ][0];
-		}
-	}
-
-	return $resolved;
+/**
+ * @param string $column Column name from the fixed list.
+ * @return string
+ */
+function kirjandus_api_quote_column( $column ) {
+	return '`' . str_replace( '`', '``', $column ) . '`';
 }
 
 /**
@@ -309,47 +392,6 @@ function kirjandus_api_table_exists( $table ) {
 
 	$found = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) );
 	return $found === $table;
-}
-
-/**
- * @param string $column Column identifier from the field definition table.
- * @return bool
- */
-function kirjandus_api_is_safe_column( $column ) {
-	return 1 === preg_match( '/^[A-Za-z0-9_]+$/', $column );
-}
-
-/**
- * @param string $title Field title.
- * @return string
- */
-function kirjandus_api_normalize_title( $title ) {
-	$title = wp_strip_all_tags( (string) $title );
-	$title = preg_replace( '/\s+/u', ' ', trim( $title ) );
-	if ( function_exists( 'mb_strtolower' ) ) {
-		return mb_strtolower( (string) $title, 'UTF-8' );
-	}
-	return strtolower( (string) $title );
-}
-
-/**
- * Compare titles when only diacritics differ (Sihtruhm vs Sihtrühm).
- *
- * @param string $title Normalized title.
- * @return string
- */
-function kirjandus_api_fold_title( $title ) {
-	return strtr(
-		$title,
-		array(
-			'ä' => 'a',
-			'ö' => 'o',
-			'õ' => 'o',
-			'ü' => 'u',
-			'š' => 's',
-			'ž' => 'z',
-		)
-	);
 }
 
 /**
